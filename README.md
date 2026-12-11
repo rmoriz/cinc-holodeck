@@ -90,9 +90,19 @@ apply-mixlib-patch <PR>         # mixlib-authentication
 apply-mixlib-patch <PR> <gem>   # another mixlib-*
 ```
 
-The PR number is required. Each command fetches
-`github.com/<repo>/pull/<PR>.patch`, finds the installed gem and applies it
-with `spec/` hunks skipped. Container-local; recreate the workstation to undo.
+The PR number is required. Each command finds the installed gem and applies the
+patch with `spec/` hunks skipped. Container-local; recreate the workstation to
+undo.
+
+Source defaults to GitHub. Fetch a Cinc GitLab merge request instead:
+
+```sh
+PATCH_SOURCE=gitlab apply-knife-patch 10
+```
+
+Bases: `https://github.com/chef` and
+`https://gitlab.com/cinc-project/distribution`; override with
+`PATCH_GITHUB_BASE` / `PATCH_GITLAB_BASE`.
 
 ## Seed
 

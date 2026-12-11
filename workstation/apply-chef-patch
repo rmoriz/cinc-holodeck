@@ -11,4 +11,4 @@ if [ "$#" -lt 1 ] || [ -z "$1" ]; then
     exit 2
 fi
 
-exec apply-gem-patch chef chef/chef "$1"
+exec apply-gem-patch chef chef "$1"

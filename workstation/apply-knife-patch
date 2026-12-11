@@ -11,4 +11,4 @@ if [ "$#" -lt 1 ] || [ -z "$1" ]; then
     exit 2
 fi
 
-exec apply-gem-patch knife chef/knife "$1"
+exec apply-gem-patch knife knife "$1"

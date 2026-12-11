@@ -1,15 +1,21 @@
 #!/usr/bin/env bash
 #
-# Apply a GitHub pull request patch to an installed Cinc Workstation gem.
-#
-# The omnibus package strips the test suite, so spec/* hunks are skipped.
+# Apply a pull request / merge request patch to an installed Cinc Workstation
+# gem. The omnibus package strips the test suite, so spec/* hunks are skipped.
 # Nothing has a default PR: name the one you want to try.
 #
 # Usage:
 #   apply-gem-patch GEM REPO PR_NUMBER
 #
-# Example:
-#   apply-gem-patch ohai chef/ohai 1234
+# REPO is the repository name without its owner, for example knife or ohai.
+# The source is chosen with PATCH_SOURCE:
+#
+#   github (default) https://github.com/chef/<repo>/pull/<PR>.patch
+#   gitlab           https://gitlab.com/cinc-project/distribution/<repo>/-/merge_requests/<PR>.patch
+#
+# Examples:
+#   apply-gem-patch ohai ohai 1234
+#   PATCH_SOURCE=gitlab apply-gem-patch knife knife 10
 set -euo pipefail
 
 if [ "$#" -lt 3 ] || [ -z "$1" ] || [ -z "$2" ] || [ -z "$3" ]; then
@@ -22,6 +28,26 @@ REPO="$2"
 PR="$3"
 RUBY=/opt/cinc-workstation/embedded/bin/ruby
 
+SOURCE="${PATCH_SOURCE:-github}"
+case "$SOURCE" in
+    github)
+        BASE="${PATCH_GITHUB_BASE:-https://github.com/chef}"
+        URL="$BASE/$REPO/pull/$PR.patch"
+        ORIGIN="$REPO#$PR"
+        KIND="pr"
+        ;;
+    gitlab)
+        BASE="${PATCH_GITLAB_BASE:-https://gitlab.com/cinc-project/distribution}"
+        URL="$BASE/$REPO/-/merge_requests/$PR.patch"
+        ORIGIN="$REPO!$PR"
+        KIND="mr"
+        ;;
+    *)
+        echo "apply-gem-patch: error: PATCH_SOURCE must be github or gitlab, got '$SOURCE'" >&2
+        exit 2
+        ;;
+esac
+
 gem_dir="$("$RUBY" -e "print Gem::Specification.find_by_name('$GEM').gem_dir" 2>/dev/null)" || true
 if [ -z "$gem_dir" ] || [ ! -d "$gem_dir" ]; then
     echo "apply-gem-patch: error: gem '$GEM' is not installed" >&2
@@ -29,11 +55,13 @@ if [ -z "$gem_dir" ] || [ ! -d "$gem_dir" ]; then
 fi
 
 # Keep the downloaded patch next to the wrapper so it can be inspected.
-patch_file="/root/work/${GEM}-pr-${PR}.patch"
+patch_file="/root/work/${GEM}-${KIND}-${PR}.patch"
 
-url="https://github.com/${REPO}/pull/${PR}.patch"
-echo "apply-gem-patch: fetching $url"
-curl -fsSL "$url" -o "$patch_file"
+echo "apply-gem-patch: fetching $URL"
+if ! curl -fsSL "$URL" -o "$patch_file"; then
+    echo "apply-gem-patch: error: could not download $URL" >&2
+    exit 1
+fi
 echo "apply-gem-patch: patch saved to $patch_file"
 
 cd "$gem_dir"
@@ -41,9 +69,9 @@ apply=(git apply -p1 --exclude='spec/*')
 
 if "${apply[@]}" --check "$patch_file" 2>/dev/null; then
     "${apply[@]}" "$patch_file"
-    echo "apply-gem-patch: applied ${REPO}#${PR} to $gem_dir"
+    echo "apply-gem-patch: applied $ORIGIN to $gem_dir"
 elif "${apply[@]}" --check -R "$patch_file" 2>/dev/null; then
-    echo "apply-gem-patch: ${REPO}#${PR} is already applied"
+    echo "apply-gem-patch: $ORIGIN is already applied"
 else
     echo "apply-gem-patch: error: the patch does not apply to $gem_dir" >&2
     echo "apply-gem-patch: the installed $GEM gem does not match the PR base" >&2

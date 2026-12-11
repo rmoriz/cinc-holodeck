@@ -29,4 +29,4 @@ case "$GEM" in
         ;;
 esac
 
-exec apply-gem-patch "$GEM" "chef/$GEM" "$PR"
+exec apply-gem-patch "$GEM" "$GEM" "$PR"
