@@ -100,7 +100,8 @@ Source defaults to GitHub. Fetch a Cinc GitLab merge request instead:
 PATCH_SOURCE=gitlab apply-knife-patch 10
 ```
 
-Bases: `https://github.com/chef` and
+The number is the merge request IID there; only repos mirrored in that group
+exist. Bases: `https://github.com/chef` and
 `https://gitlab.com/cinc-project/distribution`; override with
 `PATCH_GITHUB_BASE` / `PATCH_GITLAB_BASE`.
 
