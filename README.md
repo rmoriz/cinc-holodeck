@@ -94,16 +94,16 @@ The PR number is required. Each command finds the installed gem and applies the
 patch with `spec/` hunks skipped. Container-local; recreate the workstation to
 undo.
 
-Source defaults to GitHub. Fetch a Cinc GitLab merge request instead:
+Source defaults to `chef` (GitHub). Use `cinc` for the Cinc GitLab mirrors:
 
 ```sh
-PATCH_SOURCE=gitlab apply-knife-patch 10
+PATCH_SOURCE=cinc apply-knife-patch 10
 ```
 
 The number is the merge request IID there; only repos mirrored in that group
 exist. Bases: `https://github.com/chef` and
 `https://gitlab.com/cinc-project/distribution`; override with
-`PATCH_GITHUB_BASE` / `PATCH_GITLAB_BASE`.
+`PATCH_CHEF_BASE` / `PATCH_CINC_BASE`.
 
 ## Seed
 
