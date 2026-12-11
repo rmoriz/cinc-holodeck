@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+#
+# Apply a chef/mixlib-* pull request patch to the installed gem.
+#
+# Defaults to mixlib-authentication, the gem that signs Chef requests. Pass
+# another mixlib gem as the second argument for the rest of the family.
+#
+# Usage:
+#   apply-mixlib-patch PR_NUMBER [GEM]
+#
+# Examples:
+#   apply-mixlib-patch 1234
+#   apply-mixlib-patch 1234 mixlib-shellout
+set -euo pipefail
+
+if [ "$#" -lt 1 ] || [ -z "$1" ]; then
+    echo "usage: apply-mixlib-patch PR_NUMBER [GEM]" >&2
+    exit 2
+fi
+
+PR="$1"
+GEM="${2:-mixlib-authentication}"
+
+case "$GEM" in
+    mixlib-*) ;;
+    *)
+        echo "apply-mixlib-patch: error: '$GEM' is not a mixlib-* gem" >&2
+        exit 2
+        ;;
+esac
+
+exec apply-gem-patch "$GEM" "chef/$GEM" "$PR"

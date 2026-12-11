@@ -80,13 +80,19 @@ knife cookbook list
 
 Add more: `SOUS_CHEFS_COOKBOOKS="users nginx"`.
 
-## Patch Chef
+## Patch a gem
 
 ```sh
-apply-chef-patch <PR_NUMBER>   # required; no default PR
+apply-chef-patch <PR>           # chef
+apply-knife-patch <PR>          # knife
+apply-ohai-patch <PR>           # ohai
+apply-mixlib-patch <PR>         # mixlib-authentication
+apply-mixlib-patch <PR> <gem>   # another mixlib-*
 ```
 
-Container-local; recreate the workstation to undo.
+The PR number is required. Each command fetches
+`github.com/<repo>/pull/<PR>.patch`, finds the installed gem and applies it
+with `spec/` hunks skipped. Container-local; recreate the workstation to undo.
 
 ## Seed
 

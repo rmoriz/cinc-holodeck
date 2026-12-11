@@ -52,15 +52,24 @@ RUN set -eux; \
 COPY workstation-prepare.sh /usr/local/bin/workstation-prepare
 COPY entrypoint.sh /usr/local/bin/workstation-entrypoint
 COPY bashrc /root/.bashrc
-COPY apply-chef-patch /root/work/apply-chef-patch
+COPY apply-gem-patch apply-chef-patch apply-knife-patch apply-ohai-patch \
+     apply-mixlib-patch /root/work/
 COPY bootstrap-node /root/work/bootstrap-node
 COPY cinc-signing /root/work/cinc-signing
 RUN chmod 0755 /usr/local/bin/workstation-prepare \
               /usr/local/bin/workstation-entrypoint \
+              /root/work/apply-gem-patch \
               /root/work/apply-chef-patch \
+              /root/work/apply-knife-patch \
+              /root/work/apply-ohai-patch \
+              /root/work/apply-mixlib-patch \
               /root/work/bootstrap-node \
               /root/work/cinc-signing \
+    && ln -sf /root/work/apply-gem-patch /usr/local/bin/apply-gem-patch \
     && ln -sf /root/work/apply-chef-patch /usr/local/bin/apply-chef-patch \
+    && ln -sf /root/work/apply-knife-patch /usr/local/bin/apply-knife-patch \
+    && ln -sf /root/work/apply-ohai-patch /usr/local/bin/apply-ohai-patch \
+    && ln -sf /root/work/apply-mixlib-patch /usr/local/bin/apply-mixlib-patch \
     && ln -sf /root/work/bootstrap-node /usr/local/bin/bootstrap-node \
     && ln -sf /root/work/cinc-signing /usr/local/bin/cinc-signing
 

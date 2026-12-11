@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+#
+# Apply a chef/knife pull request patch to the installed knife gem.
+#
+# Usage:
+#   apply-knife-patch PR_NUMBER
+set -euo pipefail
+
+if [ "$#" -lt 1 ] || [ -z "$1" ]; then
+    echo "usage: apply-knife-patch PR_NUMBER" >&2
+    exit 2
+fi
+
+exec apply-gem-patch knife chef/knife "$1"

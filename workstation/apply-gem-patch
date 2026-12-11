@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+#
+# Apply a GitHub pull request patch to an installed Cinc Workstation gem.
+#
+# The omnibus package strips the test suite, so spec/* hunks are skipped.
+# Nothing has a default PR: name the one you want to try.
+#
+# Usage:
+#   apply-gem-patch GEM REPO PR_NUMBER
+#
+# Example:
+#   apply-gem-patch ohai chef/ohai 1234
+set -euo pipefail
+
+if [ "$#" -lt 3 ] || [ -z "$1" ] || [ -z "$2" ] || [ -z "$3" ]; then
+    echo "usage: apply-gem-patch GEM REPO PR_NUMBER" >&2
+    exit 2
+fi
+
+GEM="$1"
+REPO="$2"
+PR="$3"
+RUBY=/opt/cinc-workstation/embedded/bin/ruby
+
+gem_dir="$("$RUBY" -e "print Gem::Specification.find_by_name('$GEM').gem_dir" 2>/dev/null)" || true
+if [ -z "$gem_dir" ] || [ ! -d "$gem_dir" ]; then
+    echo "apply-gem-patch: error: gem '$GEM' is not installed" >&2
+    exit 1
+fi
+
+# Keep the downloaded patch next to the wrapper so it can be inspected.
+patch_file="/root/work/${GEM}-pr-${PR}.patch"
+
+url="https://github.com/${REPO}/pull/${PR}.patch"
+echo "apply-gem-patch: fetching $url"
+curl -fsSL "$url" -o "$patch_file"
+echo "apply-gem-patch: patch saved to $patch_file"
+
+cd "$gem_dir"
+apply=(git apply -p1 --exclude='spec/*')
+
+if "${apply[@]}" --check "$patch_file" 2>/dev/null; then
+    "${apply[@]}" "$patch_file"
+    echo "apply-gem-patch: applied ${REPO}#${PR} to $gem_dir"
+elif "${apply[@]}" --check -R "$patch_file" 2>/dev/null; then
+    echo "apply-gem-patch: ${REPO}#${PR} is already applied"
+else
+    echo "apply-gem-patch: error: the patch does not apply to $gem_dir" >&2
+    echo "apply-gem-patch: the installed $GEM gem does not match the PR base" >&2
+    exit 1
+fi

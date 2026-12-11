@@ -1,9 +1,6 @@
 #!/usr/bin/env bash
 #
-# Apply a chef/chef pull request patch to the installed Chef gem.
-#
-# The omnibus package strips the test suite, so spec/* hunks are skipped.
-# There is no default PR: pass the number you want to try.
+# Apply a chef/chef pull request patch to the installed chef gem.
 #
 # Usage:
 #   apply-chef-patch PR_NUMBER
@@ -14,33 +11,4 @@ if [ "$#" -lt 1 ] || [ -z "$1" ]; then
     exit 2
 fi
 
-PR="$1"
-RUBY=/opt/cinc-workstation/embedded/bin/ruby
-
-gem_dir="$("$RUBY" -e 'print Gem::Specification.find_by_name("chef").gem_dir')"
-if [ ! -d "$gem_dir" ]; then
-    echo "apply-chef-patch: error: chef gem not found" >&2
-    exit 1
-fi
-
-# Keep the downloaded patch next to the wrapper so it can be inspected.
-patch_file="/root/work/chef-pr-${PR}.patch"
-
-url="https://github.com/chef/chef/pull/${PR}.patch"
-echo "apply-chef-patch: fetching $url"
-curl -fsSL "$url" -o "$patch_file"
-echo "apply-chef-patch: patch saved to $patch_file"
-
-cd "$gem_dir"
-apply=(git apply -p1 --exclude='spec/*')
-
-if "${apply[@]}" --check "$patch_file" 2>/dev/null; then
-    "${apply[@]}" "$patch_file"
-    echo "apply-chef-patch: applied chef/chef#$PR to $gem_dir"
-elif "${apply[@]}" --check -R "$patch_file" 2>/dev/null; then
-    echo "apply-chef-patch: chef/chef#$PR is already applied"
-else
-    echo "apply-chef-patch: error: the patch does not apply to $gem_dir" >&2
-    echo "apply-chef-patch: the installed chef gem does not match the PR base" >&2
-    exit 1
-fi
+exec apply-gem-patch chef chef/chef "$1"
