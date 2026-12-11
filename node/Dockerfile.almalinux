@@ -1,0 +1,44 @@
+# Target node image for AlmaLinux: systemd and sshd, and deliberately no Chef
+# or Cinc client. Same role as node/Dockerfile, but for a dnf-based
+# distribution.
+#
+# systemd runs as PID 1 (see the compose service flags) and supervises sshd, so
+# the container stays alive between the boot and the bootstrap.
+ARG BASE_IMAGE=almalinux:10
+FROM ${BASE_IMAGE}
+
+RUN dnf install -y --setopt=install_weak_deps=False \
+        ca-certificates \
+        curl \
+        git \
+        openssh-server \
+        procps-ng \
+    && dnf clean all \
+    && rm -rf /var/cache/dnf
+
+# Root logs in with the workstation's key only. The authorized keys live on the
+# volume the seed fills before this container starts, so no key material is
+# baked into the image. `%u` is `root` for the bootstrap login.
+RUN printf '%s\n' \
+        'AuthorizedKeysFile /etc/ssh/authorized_keys.d/%u' \
+        'PermitRootLogin prohibit-password' \
+        'PasswordAuthentication no' \
+        >/etc/ssh/sshd_config.d/10-holodeck.conf \
+    && install -d -m 0755 /etc/ssh/authorized_keys.d \
+    && ssh-keygen -A
+
+# AlmaLinux enables sshd as `sshd.service` (there is no socket unit).
+RUN systemctl enable sshd.service
+
+# Container images have no virtual terminals, so getty@tty1..6 fail and make
+# systemd report "degraded". Mask them; console-getty on /dev/console still
+# offers a login prompt when the container is attached to a TTY.
+RUN for unit in getty@tty1.service getty@tty2.service getty@tty3.service \
+                 getty@tty4.service getty@tty5.service getty@tty6.service \
+                 getty-static.service; do \
+        systemctl mask "$unit" || true; \
+    done
+
+# systemd as PID 1: send the container stop signal systemd understands.
+STOPSIGNAL SIGRTMIN+3
+CMD ["/sbin/init"]

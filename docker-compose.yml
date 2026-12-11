@@ -1,0 +1,177 @@
+# Cinc Holodeck: a minimal Chef sandbox.
+#
+#   docker compose up -d --build
+#
+# Services:
+#   server      - microwave-server 0.9, the Chef server implementation
+#   seed        - one-shot: creates the org, the workstation user and its SSH
+#                 key, and hands both to the workstation. Skips itself when the
+#                 server data is unchanged; SEED_FORCE=1 re-runs it.
+#   workstation - Cinc Workstation with a running ssh-agent; knife can sign
+#                 its requests with the agent (ssh_agent_signing) or with a
+#                 key file
+#   node        - plain Debian trixie with sshd, deliberately without a Chef
+#                 client. It is registered by `knife bootstrap` from the
+#                 workstation, not by the stack itself.
+#   node2       - the same role on Ubuntu
+#   node3       - the same role on AlmaLinux
+#
+# The listener binds to its Compose DNS name instead of 0.0.0.0 so the
+# presigned /bookshelf URLs it hands out are reachable from the other
+# containers.
+name: cinc-holodeck
+
+# Shared runtime for the bootstrap targets. The images differ (Debian, Ubuntu,
+# AlmaLinux); the runtime is the same: systemd as PID 1 with sshd, and the
+# workstation key the seed installs.
+#
+# No depends_on: the nodes start alongside the seed so it can learn their SSH
+# host keys. sshd reads the authorized_keys file per login, so it does not need
+# the file at boot.
+x-node-runtime: &node-runtime
+  # Plain-text unit output on the console instead of ANSI escapes.
+  environment:
+    SYSTEMD_COLORS: "0"
+  # A TTY gives the container a /dev/console. systemd writes its console
+  # output there, so `docker compose logs` shows the boot progress instead
+  # of staying empty.
+  tty: true
+  # systemd as PID 1 keeps the container alive and supervises sshd.
+  privileged: true
+  cgroup: host
+  stop_signal: SIGRTMIN+3
+  tmpfs:
+    - /run
+    - /tmp
+  volumes:
+    # sshd reads root's authorized_keys from here. The seed writes the
+    # workstation's public key into it before the node starts.
+    - node-ssh:/etc/ssh/authorized_keys.d:ro
+    - /sys/fs/cgroup:/sys/fs/cgroup:rw
+
+services:
+  server:
+    image: ${CHEF_SERVER_IMAGE:-ghcr.io/rmoriz/microwave-server:0.9}
+    command:
+      [
+        "microwave-ctl",
+        "service",
+        "start",
+        "--foreground",
+        "--config",
+        "/etc/microwave/microwave.toml",
+      ]
+    environment:
+      MW_CONFIG: /etc/microwave/microwave.toml
+      # The healthcheck runs inside this container and must use the same
+      # name the listener is bound to.
+      MW_HEALTHCHECK_HOST: server
+      MW_HTTP_PORT: "8000"
+      RUST_LOG: ${RUST_LOG:-info}
+    volumes:
+      - server-data:/var/lib/microwave
+      - ./server/microwave.toml:/etc/microwave/microwave.toml:ro
+    ports:
+      - "127.0.0.1:${CHEF_SERVER_PORT:-18080}:8000"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://server:8000/_status >/dev/null"]
+      interval: 3s
+      timeout: 3s
+      retries: 40
+      start_period: 10s
+
+  seed:
+    build:
+      context: ./seed
+    depends_on:
+      server:
+        condition: service_healthy
+    environment:
+      CHEF_SERVER_URL: http://server:8000
+      CHEF_ORG: ${CHEF_ORG:-holodeck}
+      CHEF_ORG_FULL_NAME: ${CHEF_ORG_FULL_NAME:-Chef Holodeck}
+      # User the workstation authenticates as. Fixture credentials, not
+      # production.
+      CHEF_USER: ${CHEF_USER:-workstation}
+      CHEF_USER_PASSWORD: ${CHEF_USER_PASSWORD:-workstation-password}
+      CHEF_USER_EMAIL: ${CHEF_USER_EMAIL:-}
+      # Nodes the seed resets before the next bootstrap attempt and learns the
+      # SSH host keys for. Keep in sync with the node services below.
+      NODE_NAMES: ${NODE_NAMES:-node node2 node3}
+      # Sign Chef requests with the ssh-agent (true) or with the key file
+      # directly (false).
+      CHEF_SSH_AGENT_SIGNING: ${CHEF_SSH_AGENT_SIGNING:-true}
+      # Clone these cookbooks from the sous-chefs GitHub org into the
+      # workstation's chef repo. Empty disables the clone.
+      SOUS_CHEFS_URL: ${SOUS_CHEFS_URL:-https://github.com/sous-chefs}
+      SOUS_CHEFS_COOKBOOKS: ${SOUS_CHEFS_COOKBOOKS-users}
+      # The seed exits early when the server data and the staged credentials
+      # already match. Set to 1 to force a full re-run (for example after a
+      # failed bootstrap or to refresh the cookbooks).
+      SEED_FORCE: ${SEED_FORCE:-0}
+    volumes:
+      # Read the bootstrap superuser key the server writes on first start.
+      - server-data:/server-data:ro
+      # Hand the workstation its knife config, the public half of the signing
+      # key, and the private key it imports into ssh-agent.
+      - cinc-shared:/shared
+      # Install the workstation's public key as root's authorized key on the
+      # nodes.
+      - node-ssh:/node-ssh
+
+  workstation:
+    build:
+      context: ./workstation
+    image: ${WORKSTATION_IMAGE:-cinc-workstation:holodeck}
+    depends_on:
+      seed:
+        condition: service_completed_successfully
+    # The entrypoint starts ssh-agent, stages the credentials and then sleeps,
+    # so the box is used with `docker compose exec -it workstation bash`.
+    # Nothing is published.
+    volumes:
+      # Read-only hand-over of the credentials the seed wrote.
+      - cinc-shared:/shared:ro
+    # A workstation whose agent has no key or whose knife config is missing
+    # cannot sign requests; surface that instead of only showing "running".
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "ssh-add -l >/dev/null 2>&1 && test -s /root/work/.chef/knife.rb",
+        ]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+      start_period: 120s
+
+  node:
+    <<: *node-runtime
+    build:
+      context: ./node
+      args:
+        BASE_IMAGE: ${DEBIAN_IMAGE:-debian:trixie}
+
+  node2:
+    <<: *node-runtime
+    # Optional: docker compose --profile extra-nodes up -d
+    profiles: ["extra-nodes"]
+    build:
+      context: ./node
+      args:
+        BASE_IMAGE: ${UBUNTU_IMAGE:-ubuntu:26.04}
+
+  node3:
+    <<: *node-runtime
+    # Optional: docker compose --profile extra-nodes up -d
+    profiles: ["extra-nodes"]
+    build:
+      context: ./node
+      dockerfile: Dockerfile.almalinux
+      args:
+        BASE_IMAGE: ${ALMA_IMAGE:-almalinux:10}
+
+volumes:
+  server-data:
+  cinc-shared:
+  node-ssh:

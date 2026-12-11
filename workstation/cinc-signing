@@ -1,0 +1,169 @@
+#!/usr/bin/env bash
+#
+# Switch the staged knife config between ssh-agent signing and local key
+# signing, without re-running the seed.
+#
+# Both halves of the workstation key are staged in the same directory, so the
+# switch only rewrites client_key and the ssh_agent_signing lines in knife.rb.
+# The change is container-local: recreating the workstation re-stages the
+# config from the seed's CHEF_SSH_AGENT_SIGNING.
+#
+# Usage:
+#   cinc-signing              # show the current mode
+#   cinc-signing ssh-agent    # sign with the key loaded in ssh-agent
+#   cinc-signing key          # sign with the private key file
+#   cinc-signing toggle
+set -euo pipefail
+
+CHEF_DIR="${KNIFE_HOME:-/root/work/.chef}"
+KNIFE_RB="$CHEF_DIR/knife.rb"
+PUB_KEY="$CHEF_DIR/workstation.pem"
+PRIV_KEY="$CHEF_DIR/workstation.key"
+
+usage() {
+    cat <<'EOF'
+usage: cinc-signing [status|ssh-agent|key|toggle]
+
+  status      show the mode and client_key in the staged knife config (default)
+  ssh-agent   sign requests with the key loaded in ssh-agent
+  key         sign requests with the private key file
+  toggle      switch to the other mode
+EOF
+}
+
+die() { echo "cinc-signing: error: $*" >&2; exit 1; }
+
+current_mode() {
+    if grep -qE '^[[:space:]]*ssh_agent_signing[[:space:]]+true' "$KNIFE_RB"; then
+        echo ssh-agent
+    else
+        echo key
+    fi
+}
+
+apply_mode() {
+    local mode="$1" key tmp placed trimmed line
+
+    if [ "$mode" = ssh-agent ]; then
+        key="$PUB_KEY"
+    else
+        key="$PRIV_KEY"
+    fi
+
+    tmp="$(mktemp "$CHEF_DIR/knife.rb.XXXXXX")"
+    trap 'rm -f "$tmp"' EXIT
+    placed=0
+
+    {
+        while IFS= read -r line || [ -n "$line" ]; do
+            # Trim leading whitespace for matching, keep the original line
+            # otherwise.
+            trimmed="${line#"${line%%[![:space:]]*}"}"
+            case "$trimmed" in
+                ssh_agent_signing* | authentication_protocol_version*)
+                    continue
+                    ;;
+                client_key*)
+                    printf 'client_key "%s"\n' "$key"
+                    if [ "$mode" = ssh-agent ]; then
+                        printf 'ssh_agent_signing true\n'
+                        printf 'authentication_protocol_version "1.3"\n'
+                    fi
+                    placed=1
+                    continue
+                    ;;
+            esac
+            printf '%s\n' "$line"
+        done <"$KNIFE_RB"
+
+        if [ "$placed" -eq 0 ]; then
+            printf 'client_key "%s"\n' "$key"
+            if [ "$mode" = ssh-agent ]; then
+                printf 'ssh_agent_signing true\n'
+                printf 'authentication_protocol_version "1.3"\n'
+            fi
+        fi
+    } >"$tmp"
+
+    chmod 0600 "$tmp"
+    mv "$tmp" "$KNIFE_RB"
+    trap - EXIT
+
+    echo "cinc-signing: mode $mode, client_key $key"
+}
+
+agent_holds_key() {
+    local want
+    want="$(ssh-keygen -y -f "$PRIV_KEY" 2>/dev/null | awk '{print $2}')"
+    [ -n "$want" ] || return 1
+    grep -qxF -- "$want" < <(ssh-add -L 2>/dev/null | awk '{print $2}')
+}
+
+verify() {
+    local mode="$1" nodes
+
+    if [ "$mode" = ssh-agent ] && ! agent_holds_key; then
+        echo "cinc-signing: error: ssh-agent does not hold $PRIV_KEY" >&2
+        echo "cinc-signing: run 'ssh-add $PRIV_KEY' and try again" >&2
+        return 1
+    fi
+
+    if ! nodes="$(knife node list -F json 2>&1)"; then
+        echo "cinc-signing: verification failed:" >&2
+        printf '%s\n' "$nodes" >&2
+        return 1
+    fi
+
+    echo "cinc-signing: verified with knife; nodes: ${nodes//[[:space:]]/}"
+}
+
+show_status() {
+    local mode key
+    mode="$(current_mode)"
+    key="$(sed -n 's/^[[:space:]]*client_key[[:space:]]*"\(.*\)".*/\1/p' "$KNIFE_RB" | head -n1)"
+    echo "cinc-signing: mode $mode${key:+, client_key $key}"
+    case "$mode" in
+        ssh-agent)
+            if agent_holds_key; then
+                echo "cinc-signing: ssh-agent holds the workstation key"
+            else
+                echo "cinc-signing: ssh-agent does not hold the workstation key"
+            fi
+            ;;
+    esac
+}
+
+[ -s "$KNIFE_RB" ] || die "$KNIFE_RB is missing; wait for the workstation to stage it"
+[ -s "$PUB_KEY" ] || die "$PUB_KEY is missing"
+[ -s "$PRIV_KEY" ] || die "$PRIV_KEY is missing"
+
+action="${1:-status}"
+case "$action" in
+    status)
+        show_status
+        ;;
+    ssh-agent | agent)
+        apply_mode ssh-agent
+        verify ssh-agent
+        ;;
+    key | local | key-file)
+        apply_mode key
+        verify key
+        ;;
+    toggle)
+        if [ "$(current_mode)" = ssh-agent ]; then
+            apply_mode key
+            verify key
+        else
+            apply_mode ssh-agent
+            verify ssh-agent
+        fi
+        ;;
+    -h | --help | help)
+        usage
+        ;;
+    *)
+        usage >&2
+        exit 2
+        ;;
+esac

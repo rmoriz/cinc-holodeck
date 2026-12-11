@@ -1,0 +1,5 @@
+# Local overrides for docker compose
+.env
+
+# macOS
+.DS_Store

@@ -1,0 +1,8 @@
+# Interactive shells in the workstation.
+#
+# Load bash completion so `ssh no<TAB>` completes the node names from the
+# known_hosts file the seed stages. Debian only loads it for login shells via
+# /etc/profile.d, and `docker compose exec -it workstation bash` is not one.
+if [ -r /usr/share/bash-completion/bash_completion ]; then
+    . /usr/share/bash-completion/bash_completion
+fi

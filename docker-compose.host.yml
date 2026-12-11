@@ -1,0 +1,13 @@
+# Opt-in overlay: mount a host directory (default: your home) into the
+# workstation at /host, read-write, for editing real files with the installed
+# editors.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.host.yml up -d
+#   HOST_HOME=$HOME/src docker compose -f docker-compose.yml -f docker-compose.host.yml up -d
+#
+# The mount exposes the whole directory, including dotfiles and any keys in it,
+# to the container. Prefer a narrow directory when you do not need all of it.
+services:
+  workstation:
+    volumes:
+      - ${HOST_HOME:-${HOME}}:/host
